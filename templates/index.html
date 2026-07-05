@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ops-Medic SRE Diagnostic Dashboard</title>
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <!-- Prism Syntax Highlighting -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            --bg-base: #0b0f19;
+            --panel-bg: rgba(17, 24, 39, 0.65);
+            --border-glow: rgba(99, 102, 241, 0.15);
+            --border-glow-active: rgba(99, 102, 241, 0.4);
+            --text-primary: #f3f4f6;
+            --text-secondary: #9ca3af;
+            --accent-purple: #8b5cf6;
+            --accent-indigo: #6366f1;
+            --accent-rose: #f43f5e;
+            --accent-emerald: #10b981;
+            --glow-indigo: 0 0 15px rgba(99, 102, 241, 0.3);
+            --glow-rose: 0 0 15px rgba(244, 63, 94, 0.3);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-primary);
+            height: 100vh;
+            overflow: hidden;
+            background-image: 
+                radial-gradient(at 10% 20%, rgba(99, 102, 241, 0.05) 0px, transparent 50%),
+                radial-gradient(at 90% 80%, rgba(139, 92, 246, 0.05) 0px, transparent 50%);
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Scrollbar styles */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.02);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        header {
+            padding: 1.2rem 2rem;
+            background: rgba(11, 15, 25, 0.8);
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .header-logo {
+            display: flex;
+            align-items: center;
+            gap: 0.8rem;
+        }
+
+        .header-logo h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #fff 0%, #a5b4fc 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: -0.5px;
+        }
+
+        .system-status {
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+        }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.4rem 0.8rem;
+            border-radius: 9999px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            color: var(--accent-emerald);
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        .status-pill.error {
+            background: rgba(244, 63, 94, 0.1);
+            border: 1px solid rgba(244, 63, 94, 0.2);
+            color: var(--accent-rose);
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: currentColor;
+            box-shadow: 0 0 8px currentColor;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(0.9); opacity: 0.6; }
+            50% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(0.9); opacity: 0.6; }
+        }
+
+        /* Main layout grid */
+        .dashboard-container {
+            display: grid;
+            grid-template-columns: 350px 1fr 400px;
+            gap: 1rem;
+            padding: 1rem;
+            flex-grow: 1;
+            height: calc(100vh - 75px);
+            overflow: hidden;
+        }
+
+        /* Glassmorphism panel base */
+        .panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transition: border-color 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .panel-header {
+            padding: 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .panel-title {
+            font-size: 1rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            color: var(--text-primary);
+        }
+
+        .panel-title i {
+            color: var(--accent-indigo);
+        }
+
+        /* Panel 1: Log Viewer */
+        .log-list {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 0.8rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.8rem;
+        }
+
+        .log-item {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            border-radius: 8px;
+            padding: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+
+        .log-item::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 3px;
+            background: var(--accent-rose);
+            opacity: 0.6;
+        }
+
+        .log-item.success::before {
+            background: var(--accent-emerald);
+        }
+
+        .log-item.error::before {
+            background: var(--accent-rose);
+        }
+
+        .log-item.success.active::before {
+            box-shadow: 0 0 8px var(--accent-emerald);
+        }
+
+        .log-item.error.active::before {
+            box-shadow: 0 0 8px var(--accent-rose);
+        }
+
+
+        .log-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: rgba(99, 102, 241, 0.2);
+            transform: translateX(2px);
+        }
+
+        .log-item.active {
+            background: rgba(99, 102, 241, 0.08);
+            border-color: var(--accent-indigo);
+            box-shadow: 0 0 12px rgba(99, 102, 241, 0.1);
+        }
+
+        .log-item.active::before {
+            opacity: 1;
+            box-shadow: 0 0 8px var(--accent-rose);
+        }
+
+        .log-item-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.4rem;
+        }
+
+        .log-badge {
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            background: rgba(244, 63, 94, 0.1);
+            border: 1px solid rgba(244, 63, 94, 0.2);
+            color: var(--accent-rose);
+        }
+
+        .log-time {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .log-message {
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--text-primary);
+            word-break: break-all;
+            margin-bottom: 0.3rem;
+        }
+
+        .log-preview-trace {
+            font-family: 'Fira Code', monospace;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* Panel 2: Diagnostics & Reproduction */
+        .workspace-panel {
+            grid-column: 2;
+        }
+
+        .workspace-tabs {
+            display: flex;
+            gap: 1rem;
+            padding: 0 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            background: rgba(0, 0, 0, 0.15);
+        }
+
+        .tab-btn {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-family: inherit;
+            font-size: 0.9rem;
+            font-weight: 500;
+            padding: 1rem 0.5rem;
+            cursor: pointer;
+            position: relative;
+            transition: color 0.2s ease;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .tab-btn.active {
+            color: var(--accent-indigo);
+            font-weight: 600;
+        }
+
+        .tab-btn.active::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--accent-indigo);
+            box-shadow: 0 0 8px var(--accent-indigo);
+        }
+
+        .diagnostics-content {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .diagnose-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 1rem;
+            padding: 1rem 1.5rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        .btn {
+            background: linear-gradient(135deg, var(--accent-indigo) 0%, var(--accent-purple) 100%);
+            border: none;
+            color: white;
+            font-family: inherit;
+            font-size: 0.9rem;
+            font-weight: 600;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            transition: all 0.2s ease;
+            box-shadow: var(--glow-indigo);
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 0 20px rgba(99, 102, 241, 0.5);
+        }
+
+        .btn:disabled {
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text-secondary);
+            cursor: not-allowed;
+            box-shadow: none;
+            transform: none;
+        }
+
+        .btn-outline {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--text-primary);
+            box-shadow: none;
+        }
+
+        .btn-outline:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.2);
+            box-shadow: none;
+        }
+
+        /* Markdown report rendering styling */
+        .markdown-report {
+            line-height: 1.6;
+            font-size: 0.95rem;
+        }
+
+        .markdown-report h3 {
+            font-size: 1.15rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-top: 1.5rem;
+            margin-bottom: 0.6rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding-bottom: 0.3rem;
+        }
+
+        .markdown-report h3::before {
+            content: '';
+            display: inline-block;
+            width: 4px;
+            height: 16px;
+            background: var(--accent-indigo);
+            border-radius: 2px;
+        }
+
+        .markdown-report ul {
+            margin-left: 1.2rem;
+            margin-bottom: 1rem;
+            color: var(--text-secondary);
+        }
+
+        .markdown-report li {
+            margin-bottom: 0.4rem;
+        }
+
+        .markdown-report strong {
+            color: var(--text-primary);
+        }
+
+        .markdown-report code {
+            font-family: 'Fira Code', monospace;
+            background: rgba(255, 255, 255, 0.08);
+            padding: 0.2rem 0.4rem;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            color: var(--accent-purple);
+        }
+
+        .code-container {
+            position: relative;
+            border-radius: 8px;
+            overflow: hidden;
+            margin: 1rem 0;
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .code-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.02);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .copy-btn {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+            font-size: 0.75rem;
+            font-family: inherit;
+        }
+
+        .copy-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .code-container pre {
+            margin: 0 !important;
+            padding: 1rem !important;
+            background: transparent !important;
+            max-height: 400px;
+            overflow: auto !important;
+        }
+
+        .code-container code {
+            font-family: 'Fira Code', monospace !important;
+            font-size: 0.85rem !important;
+            background: none !important;
+            padding: 0 !important;
+            color: #f8f8f2 !important;
+        }
+
+        /* Panel 3: SRE Chat Assistant */
+        .chat-panel {
+            grid-column: 3;
+        }
+
+        .chat-messages {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            background: rgba(0, 0, 0, 0.05);
+        }
+
+        .chat-bubble {
+            max-width: 85%;
+            padding: 0.8rem 1rem;
+            border-radius: 12px;
+            font-size: 0.88rem;
+            line-height: 1.4;
+        }
+
+        .chat-bubble.agent {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            align-self: flex-start;
+            border-top-left-radius: 2px;
+            color: var(--text-primary);
+        }
+
+        .chat-bubble.agent p {
+            margin-bottom: 0.5rem;
+        }
+
+        .chat-bubble.agent p:last-child {
+            margin-bottom: 0;
+        }
+
+        .chat-bubble.agent ul, .chat-bubble.agent ol {
+            margin-left: 1.2rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .chat-bubble.agent li {
+            margin-bottom: 0.25rem;
+        }
+
+        .chat-bubble.agent pre {
+            background: rgba(0, 0, 0, 0.3) !important;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 6px;
+            padding: 0.6rem !important;
+            margin: 0.5rem 0 !important;
+            overflow-x: auto;
+        }
+
+        .chat-bubble.agent code {
+            font-family: 'Fira Code', monospace !important;
+            font-size: 0.8rem !important;
+            color: #fb7185 !important;
+            background: rgba(255, 255, 255, 0.04) !important;
+            padding: 0.1rem 0.3rem !important;
+            border-radius: 3px !important;
+            overflow-wrap: break-word !important;
+            word-break: break-word !important;
+            white-space: pre-wrap !important;
+        }
+
+        .chat-bubble.agent pre code {
+            background: none !important;
+            padding: 0 !important;
+            color: #f8f8f2 !important;
+        }
+
+        .chat-bubble.user {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(139, 92, 246, 0.2) 100%);
+            border: 1px solid rgba(99, 102, 241, 0.2);
+            align-self: flex-end;
+            border-top-right-radius: 2px;
+            color: #fff;
+        }
+
+        .chat-input-container {
+            padding: 1rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            gap: 0.6rem;
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        .chat-input {
+            flex-grow: 1;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            color: white;
+            font-family: inherit;
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.2s ease;
+        }
+
+        .chat-input:focus {
+            border-color: var(--accent-indigo);
+        }
+
+        .send-btn {
+            background: var(--accent-indigo);
+            border: none;
+            color: white;
+            width: 42px;
+            height: 42px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background-color 0.2s ease;
+        }
+
+        .send-btn:hover {
+            background: var(--accent-purple);
+        }
+
+        .placeholder-text {
+            color: var(--text-secondary);
+            text-align: center;
+            margin: auto;
+            max-width: 250px;
+            font-size: 0.9rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .placeholder-text i {
+            color: var(--accent-indigo);
+            font-size: 2.5rem;
+            opacity: 0.5;
+        }
+
+        /* Trace Viewer Modal / Code */
+        .trace-block {
+            font-family: 'Fira Code', monospace;
+            font-size: 0.8rem;
+            background: #10141e;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            padding: 1rem;
+            overflow: auto;
+            color: var(--accent-rose);
+            max-height: 400px;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        /* Loading Spinner */
+        .loader {
+            border: 3px solid rgba(255, 255, 255, 0.05);
+            border-top: 3px solid var(--accent-indigo);
+            border-radius: 50%;
+            width: 28px;
+            height: 28px;
+            animation: spin 0.8s linear infinite;
+            margin: auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="header-logo">
+            <i data-lucide="shield-alert" style="color: var(--accent-rose); width: 28px; height: 28px;"></i>
+            <h1>Ops-Medic <span style="font-weight: 300;">SRE Core</span></h1>
+        </div>
+        <div class="system-status">
+            <div class="status-pill error">
+                <div class="pulse-dot"></div>
+                <span>10 Unresolved Crashes</span>
+            </div>
+            <div class="status-pill">
+                <i data-lucide="cpu" style="width: 16px; height: 16px;"></i>
+                <span>MCP Server: Connected</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="dashboard-container">
+        <!-- Panel 1: Log Viewer -->
+        <div class="panel">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <i data-lucide="list-collapse"></i>
+                    <span>REST API Error Logs</span>
+                </div>
+                <span class="log-badge" id="log-count">0</span>
+            </div>
+            <div class="log-list" id="logs-container">
+                <!-- Log items populated dynamically -->
+                <div class="loader"></div>
+            </div>
+        </div>
+
+        <!-- Panel 2: SRE Diagnostics -->
+        <div class="panel workspace-panel">
+            <div class="workspace-tabs">
+                <button class="tab-btn active" onclick="switchTab('report')">Diagnostic Report</button>
+                <button class="tab-btn" onclick="switchTab('reproduce')">Python Reproduction Script</button>
+                <button class="tab-btn" onclick="switchTab('trace')">Raw Stack Trace</button>
+            </div>
+
+            <!-- Tab: Diagnostic Report -->
+            <div class="diagnostics-content" id="report-tab">
+                <div class="placeholder-text" id="report-placeholder">
+                    <i data-lucide="activity"></i>
+                    <span>Select an API error log from the left panel and click 'Run Diagnostics' to generate a structured SRE report.</span>
+                </div>
+            </div>
+
+            <!-- Tab: Python Reproduction Script -->
+            <div class="diagnostics-content" id="reproduce-tab" style="display: none;">
+                <div class="placeholder-text" id="script-placeholder">
+                    <i data-lucide="code-2"></i>
+                    <span>Reproduction scripts are automatically generated following error diagnostics.</span>
+                </div>
+            </div>
+
+            <!-- Tab: Raw Stack Trace -->
+            <div class="diagnostics-content" id="trace-tab" style="display: none;">
+                <div class="placeholder-text" id="trace-placeholder">
+                    <i data-lucide="terminal"></i>
+                    <span>Select a log to view its raw Python traceback stack.</span>
+                </div>
+            </div>
+
+            <div class="diagnose-actions">
+                <button class="btn btn-outline" id="btn-copy" disabled onclick="copyActiveCode()">
+                    <i data-lucide="copy"></i>
+                    <span>Copy Code</span>
+                </button>
+                <button class="btn" id="btn-diagnose" disabled onclick="triggerDiagnostics()">
+                    <i data-lucide="terminal"></i>
+                    <span>Run Diagnostics</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Panel 3: SRE Chat Agent -->
+        <div class="panel chat-panel">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <i data-lucide="bot-message-square"></i>
+                    <span>SRE Assistant Chat</span>
+                </div>
+            </div>
+            <div class="chat-messages" id="chat-container">
+                <div class="chat-bubble agent">
+                    Hello! I am your Senior SRE Diagnostic Agent. I've analyzed your local database logs. Select any log from the viewer to run automated diagnostics or ask me about a specific incident.
+                </div>
+            </div>
+            <div class="chat-input-container">
+                <input type="text" class="chat-input" id="chat-input" placeholder="Ask the agent about this log..." onkeypress="handleKeyPress(event)">
+                <button class="send-btn" onclick="sendChatMessage()">
+                    <i data-lucide="send" style="width: 18px; height: 18px;"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Markdown Parser & Prism -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+
+    <script>
+        // Initialize Icons
+        lucide.createIcons();
+
+        let activeLog = null;
+        let diagnosticData = null;
+        let currentTab = 'report';
+
+        // Load logs on mount
+        async function fetchLogs() {
+            try {
+                const response = await fetch('/api/logs');
+                const logs = await response.json();
+                
+                const container = document.getElementById('logs-container');
+                container.innerHTML = '';
+                document.getElementById('log-count').textContent = logs.length;
+                
+                const errorLogsCount = logs.filter(log => log.status_code === 500).length;
+                document.querySelector('.status-pill.error span').textContent = `${errorLogsCount} Unresolved Crashes`;
+
+                logs.forEach(log => {
+                    const el = document.createElement('div');
+                    const isSuccess = log.status_code === 200 || log.status_code === 201;
+                    el.className = `log-item ${isSuccess ? 'success' : 'error'}`;
+                    el.id = `log-item-${log.id}`;
+                    el.onclick = () => selectLog(log);
+                    
+                    const time = new Date(log.timestamp).toLocaleTimeString();
+                    const previewText = isSuccess ? "Success: API responded normally" : log.stack_trace.split('\n').slice(-2).join(' ');
+
+                    el.innerHTML = `
+                        <div class="log-item-header">
+                            <span class="log-badge" style="
+                                background: ${isSuccess ? 'rgba(16, 185, 129, 0.1)' : 'rgba(244, 63, 94, 0.1)'};
+                                border-color: ${isSuccess ? 'rgba(16, 185, 129, 0.2)' : 'rgba(244, 63, 94, 0.2)'};
+                                color: ${isSuccess ? 'var(--accent-emerald)' : 'var(--accent-rose)'};
+                            ">HTTP ${log.status_code}</span>
+                            <span class="log-time">${time}</span>
+                        </div>
+                        <div class="log-message">${log.message}</div>
+                        <div class="log-preview-trace">${previewText}</div>
+                    `;
+                    container.appendChild(el);
+                });
+            } catch (e) {
+                console.error("Failed to load logs:", e);
+                document.getElementById('logs-container').innerHTML = `<p style="padding:1rem;color:var(--accent-rose)">Failed to load logs: ${e}</p>`;
+            }
+        }
+
+        function selectLog(log) {
+            // Remove previous active state
+            if (activeLog) {
+                document.getElementById(`log-item-${activeLog.id}`).classList.remove('active');
+            }
+            activeLog = log;
+            document.getElementById(`log-item-${log.id}`).classList.add('active');
+
+            // Reset diagnostics
+            diagnosticData = null;
+            document.getElementById('btn-copy').disabled = true;
+            document.getElementById('btn-diagnose').disabled = false;
+
+            // Update raw trace tab
+            const traceContainer = document.getElementById('trace-tab');
+            const isSuccess = log.status_code === 200 || log.status_code === 201;
+            if (isSuccess) {
+                traceContainer.innerHTML = `
+                    <div class="placeholder-text">
+                        <i data-lucide="shield-check" style="color:var(--accent-emerald)"></i>
+                        <span>No trace generated. Endpoint execution was successful.</span>
+                    </div>
+                `;
+            } else {
+                traceContainer.innerHTML = `
+                    <pre class="trace-block">${log.stack_trace}</pre>
+                `;
+            }
+
+            // Reset placeholders
+            document.getElementById('report-tab').innerHTML = `
+                <div class="placeholder-text">
+                    <i data-lucide="activity"></i>
+                    <span>Log #${log.id} selected. Click 'Run Diagnostics' to analyze this incident.</span>
+                </div>
+            `;
+            document.getElementById('reproduce-tab').innerHTML = `
+                <div class="placeholder-text">
+                    <i data-lucide="code-2"></i>
+                    <span>Reproduction scripts are automatically generated following error diagnostics.</span>
+                </div>
+            `;
+            lucide.createIcons();
+
+            // Notify agent in chat
+            appendSystemMessage(`Selected Log #${log.id}: "${log.message}"`);
+        }
+
+        async function triggerDiagnostics() {
+            if (!activeLog) return;
+            
+            const reportTab = document.getElementById('report-tab');
+            const reproduceTab = document.getElementById('reproduce-tab');
+            
+            reportTab.innerHTML = '<div class="loader" style="margin-top: 5rem;"></div>';
+            reproduceTab.innerHTML = '<div class="loader" style="margin-top: 5rem;"></div>';
+            
+            document.getElementById('btn-diagnose').disabled = true;
+
+            try {
+                const response = await fetch('/api/diagnose', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ log_id: activeLog.id })
+                });
+                
+                diagnosticData = await response.json();
+
+                if (!response.ok || diagnosticData.error) {
+                    throw new Error(diagnosticData.error || `HTTP error! status: ${response.status}`);
+                }
+
+                // Render Markdown Report
+                reportTab.innerHTML = `
+                    <div class="markdown-report">
+                        ${marked.parse(diagnosticData.report || '')}
+                    </div>
+                `;
+
+                // Render Code Block for Script
+                reproduceTab.innerHTML = `
+                    <div class="code-container">
+                        <div class="code-header">
+                            <span>reproduce_error.py</span>
+                        </div>
+                        <pre><code class="language-python">${Prism.highlight(diagnosticData.script || '', Prism.languages.python, 'python')}</code></pre>
+                    </div>
+                `;
+
+                // Enable copying
+                document.getElementById('btn-copy').disabled = false;
+
+                // Send a message in SRE chat
+                appendAgentMessage(`Automated diagnostics for Log #${activeLog.id} completed. I have identified the root cause and drafted a standalone Python script to reproduce the failure. Let me know if you would like me to explain the suggested mitigation.`);
+
+            } catch (e) {
+                console.error(e);
+                reportTab.innerHTML = `<p style="color:var(--accent-rose)">Diagnostics failed: ${e}</p>`;
+                reproduceTab.innerHTML = `<p style="color:var(--accent-rose)">Reproduction generation failed: ${e}</p>`;
+            } finally {
+                document.getElementById('btn-diagnose').disabled = false;
+                lucide.createIcons();
+            }
+        }
+
+        function switchTab(tabId) {
+            currentTab = tabId;
+            document.querySelectorAll('.workspace-tabs .tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.workspace-panel .diagnostics-content').forEach(content => content.style.display = 'none');
+            
+            // Find button matching tab
+            let btnIndex = 0;
+            if (tabId === 'reproduce') btnIndex = 1;
+            if (tabId === 'trace') btnIndex = 2;
+            document.querySelectorAll('.workspace-tabs .tab-btn')[btnIndex].classList.add('active');
+            
+            document.getElementById(`${tabId}-tab`).style.display = 'flex';
+        }
+
+        function copyActiveCode() {
+            if (!diagnosticData) return;
+            const textToCopy = currentTab === 'reproduce' ? diagnosticData.script : diagnosticData.report;
+            navigator.clipboard.writeText(textToCopy);
+            
+            const btn = document.getElementById('btn-copy');
+            const originalHTML = btn.innerHTML;
+            btn.innerHTML = `<i data-lucide="check" style="color:var(--accent-emerald)"></i><span>Copied!</span>`;
+            lucide.createIcons();
+            setTimeout(() => {
+                btn.innerHTML = originalHTML;
+                lucide.createIcons();
+            }, 2000);
+        }
+
+        // Chat functionality
+        function appendUserMessage(text) {
+            const container = document.getElementById('chat-container');
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble user';
+            bubble.textContent = text;
+            container.appendChild(bubble);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function appendAgentMessage(text) {
+            const container = document.getElementById('chat-container');
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble agent';
+            bubble.innerHTML = marked.parse(text);
+            container.appendChild(bubble);
+            
+            // Highlight code blocks inside the message
+            Prism.highlightAllUnder(bubble);
+            
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function appendSystemMessage(text) {
+            const container = document.getElementById('chat-container');
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble agent';
+            bubble.style.borderStyle = 'dashed';
+            bubble.style.borderColor = 'rgba(255,255,255,0.1)';
+            bubble.style.background = 'transparent';
+            bubble.innerHTML = `<em style="color:var(--text-secondary); font-size: 0.8rem;">${text}</em>`;
+            container.appendChild(bubble);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        async function sendChatMessage() {
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            appendUserMessage(text);
+            input.value = '';
+
+            // Show typing indicator or just simple latency
+            const responsePill = document.createElement('div');
+            responsePill.className = 'chat-bubble agent';
+            responsePill.innerHTML = '<span style="opacity:0.5">SRE is thinking...</span>';
+            const container = document.getElementById('chat-container');
+            container.appendChild(responsePill);
+            container.scrollTop = container.scrollHeight;
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message: text,
+                        log_id: activeLog ? activeLog.id : null
+                    })
+                });
+                const data = await response.json();
+                container.removeChild(responsePill);
+                appendAgentMessage(data.response);
+            } catch (e) {
+                container.removeChild(responsePill);
+                appendAgentMessage("I encountered an internal diagnostic error while trying to process your request.");
+            }
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendChatMessage();
+            }
+        }
+
+        // Fetch logs on startup
+        fetchLogs();
+    </script>
+</body>
+</html>
